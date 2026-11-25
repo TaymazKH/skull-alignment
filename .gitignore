@@ -1,0 +1,5 @@
+*.nrrd
+*.npy
+checkpoints/
+*.log
+.idea
