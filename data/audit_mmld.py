@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 Dataset Audit & Manifest Builder for mmld_dataset.
 
@@ -13,14 +12,14 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
 import nrrd
 import numpy as np
 
-SPLITS = ("train", "val", "test")
+ORIG_SPLITS = ("train", "val", "test")
 EXPECTED_NUM_LANDMARKS = 14
 
 
@@ -50,7 +49,11 @@ def discover_samples(split_dir: Path) -> list[dict[str, Any]]:
     return samples
 
 
-def inspect_sample(rec: dict[str, Any], split: str, dataset_root: Path) -> tuple[dict[str, Any] | None, list[str]]:
+def inspect_sample(
+        rec: dict[str, Any],
+        split: str,
+        dataset_root: Path
+) -> tuple[dict[str, Any] | None, list[str]]:
     """
     Validate one sample triplet and extract metadata + validity mask.
     """
@@ -134,8 +137,58 @@ def inspect_sample(rec: dict[str, Any], split: str, dataset_root: Path) -> tuple
     return entry, []
 
 
+def assign_whole_skull_splits(
+        entries: list[dict[str, Any]],
+        val_size: int = 50,
+        test_size: int = 100,
+        seed: int = 42
+):
+    """
+    Re-partitions the 558 whole-skull (512, 512, 256) scans into clean
+    train / val / test splits stratified by (prefix_style, has_all_14_landmarks),
+    while tagging the 100 pre-cropped (128, 128, 64) scans as 'test_cropped_ood'.
+    """
+    rng = np.random.default_rng(seed)
+
+    whole_skull = []
+    for e in entries:
+        e["orig_split"] = e["split"]
+        if tuple(e["volume_shape"]) != (512, 512, 256):
+            e["split"] = "test_cropped_ood"
+        else:
+            whole_skull.append(e)
+
+    # Stratify by (prefix_style, complete_14_landmarks) so train/val/test match
+    strata: dict[tuple[str, bool], list[dict[str, Any]]] = defaultdict(list)
+    for e in whole_skull:
+        key = (e["prefix_style"], e["num_valid_landmarks"] == EXPECTED_NUM_LANDMARKS)
+        strata[key].append(e)
+
+    total_ws = len(whole_skull)
+    train_items, val_items, test_items = [], [], []
+
+    for key in sorted(strata.keys()):
+        group = strata[key]
+        perm = rng.permutation(len(group))
+        shuffled = [group[i] for i in perm]
+
+        n_val = round(len(shuffled) * (val_size / total_ws))
+        n_test = round(len(shuffled) * (test_size / total_ws))
+
+        val_items.extend(shuffled[:n_val])
+        test_items.extend(shuffled[n_val: n_val + n_test])
+        train_items.extend(shuffled[n_val + n_test:])
+
+    for e in train_items:
+        e["split"] = "train"
+    for e in val_items:
+        e["split"] = "val"
+    for e in test_items:
+        e["split"] = "test"
+
+
 def run_audit(dataset_root: Path, output_dir: Path):
-    if not dataset_root.is_dir():
+    if dataset_root is None or not dataset_root.is_dir():
         raise FileNotFoundError(f"Dataset root not found: {dataset_root}")
 
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -154,7 +207,7 @@ def run_audit(dataset_root: Path, output_dir: Path):
     valid_count_hist: Counter[int] = Counter()
     spacings_list: list[list[float]] = []
 
-    for split in SPLITS:
+    for split in ORIG_SPLITS:
         split_dir = dataset_root / split
         if not split_dir.is_dir():
             all_errors.append(f"Missing split directory: {split_dir}")
@@ -242,6 +295,9 @@ def run_audit(dataset_root: Path, output_dir: Path):
     else:
         print("  None")
 
+    # Reassign splits
+    assign_whole_skull_splits(all_entries)
+
     # Export manifest.json
     manifest_json_path = output_dir / "manifest.json"
     manifest_payload = {
@@ -258,6 +314,7 @@ def run_audit(dataset_root: Path, output_dir: Path):
     manifest_csv_path = output_dir / "manifest.csv"
     csv_fields = [
         "split",
+        "orig_split",
         "sample_id",
         "prefix_style",
         "volume_relpath",
@@ -279,6 +336,7 @@ def run_audit(dataset_root: Path, output_dir: Path):
             writer.writerow(
                 {
                     "split": e["split"],
+                    "orig_split": e["orig_split"],
                     "sample_id": e["sample_id"],
                     "prefix_style": e["prefix_style"],
                     "volume_relpath": e["volume_relpath"],
@@ -315,6 +373,7 @@ def main():
         help="Directory to write manifest.json and manifest.csv",
     )
     args = parser.parse_args()
+
     run_audit(args.dataset_root, args.output_dir)
 
 

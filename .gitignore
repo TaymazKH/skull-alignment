@@ -1,5 +1,7 @@
 *.nrrd
 *.npy
+*.json
+*.csv
 checkpoints/
 *.log
 .idea
