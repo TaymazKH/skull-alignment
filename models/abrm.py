@@ -1,7 +1,7 @@
 """
-Shared Anchor Ball Regression Model (ABRM) prediction head, multi-radius
-anchor-ball target generator, composite OHNM loss, and physical-mm
-coordinate decoder.
+Shared Anchor Ball Regression Model (ABRM) prediction head,detector wrapper,
+multi-radius anchor-ball target generator, composite OHNM loss, and
+physical-mm coordinate decoder.
 
 Reused identically across all backbones:
   - PResidualUNet3D (3D CNN)
@@ -17,6 +17,9 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 
+# ---------------------------------------------------------------------------
+# Shared Anchor-Ball Head and Detector Wrapper
+# ---------------------------------------------------------------------------
 class ABRMHead(nn.Module):
     """
     Converts a 3D backbone feature map (B, in_channels, Gx, Gy, Gz)
@@ -94,6 +97,9 @@ class ABRMDetector(nn.Module):
         return self.head(features)
 
 
+# ---------------------------------------------------------------------------
+# Vectorized Multi-Radius Anchor-Ball Target Generator & Composite Loss
+# ---------------------------------------------------------------------------
 @dataclass
 class ABRMLossOutput:
     total_loss: torch.Tensor
@@ -280,6 +286,9 @@ class ABRMTargetAndLoss(nn.Module):
         )
 
 
+# ---------------------------------------------------------------------------
+# Inference Coordinate Decoder (Anchor Votes -> Physical mm Coordinates)
+# ---------------------------------------------------------------------------
 @torch.no_grad()
 def decode_abrm_predictions(
         pred_offsets: torch.Tensor,

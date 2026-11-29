@@ -97,10 +97,9 @@ class PResidualUNet3D(nn.Module):
 
 
 # ---------------------------------------------------------------------------
-# Sanity Check
+# Forward / Backward & Decoder Sanity Check
 # ---------------------------------------------------------------------------
 def run_task21_sanity_check(manifest_path: Path):
-    #sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "data"))
     from data.mmld_dataset import MMLDDataset
     from torch.utils.data import DataLoader
 
@@ -167,7 +166,13 @@ def run_task21_sanity_check(manifest_path: Path):
 if __name__ == "__main__":
     import argparse
 
-    parser = argparse.ArgumentParser(description="Sanity check refactored ABRMDetector.")
-    parser.add_argument("--manifest", type=Path, default=Path("./data_manifests/manifest.json"))
+    parser = argparse.ArgumentParser(description="Sanity check ABRMDetector with PResidualUNet3D.")
+    parser.add_argument(
+        "--manifest",
+        type=Path,
+        default=Path("./data_manifests/manifest.json"),
+        help="Path to the manifest json file.",
+    )
     args = parser.parse_args()
+
     run_task21_sanity_check(args.manifest)

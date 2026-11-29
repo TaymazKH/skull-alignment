@@ -9,7 +9,6 @@ manifest.json and manifest.csv.
 
 from __future__ import annotations
 
-import argparse
 import csv
 import json
 from collections import Counter, defaultdict
@@ -359,7 +358,9 @@ def run_audit(dataset_root: Path, output_dir: Path):
     print("=" * 72)
 
 
-def main():
+if __name__ == "__main__":
+    import argparse
+
     parser = argparse.ArgumentParser(description="Audit mmld_dataset and build manifests.")
     parser.add_argument(
         "--dataset-root",
@@ -375,7 +376,3 @@ def main():
     args = parser.parse_args()
 
     run_audit(args.dataset_root, args.output_dir)
-
-
-if __name__ == "__main__":
-    main()

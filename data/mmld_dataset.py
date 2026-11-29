@@ -371,13 +371,13 @@ if __name__ == "__main__":
         "--manifest",
         type=Path,
         default=Path("./data_manifests/manifest.json"),
-        help="Path to manifest json file",
+        help="Path to the manifest json file",
     )
     parser.add_argument(
         "--template-out",
         type=Path,
         default=Path("./data_manifests/canonical_template.json"),
-        help="Path to write template json file",
+        help="Path to write the template json file",
     )
     args = parser.parse_args()
 
