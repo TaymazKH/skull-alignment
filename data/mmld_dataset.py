@@ -18,7 +18,7 @@ import numpy as np
 import torch
 from torch.utils.data import Dataset
 
-from transforms_3d import (
+from data.transforms_3d import (
     RigidTransform3D,
     apply_rigid_and_resample_volume,
     sample_rigid_transform,

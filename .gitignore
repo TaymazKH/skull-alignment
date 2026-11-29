@@ -1,7 +1,15 @@
+# dataset
 *.nrrd
 *.npy
+
+# data manifests
 *.json
 *.csv
+
+# runtime
+__pycache__/
 checkpoints/
 *.log
+
+# work environment
 .idea
