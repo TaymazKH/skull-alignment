@@ -166,7 +166,7 @@ class MMLDDataset(Dataset):
             max_angle_deg: float = 180.0,
             max_translate_mm: float = 15.0,
             seed: int = 42,
-    ) -> None:
+    ):
         if split not in ("train", "val", "test", "test_cropped_ood"):
             raise ValueError(f"Invalid split '{split}'. Expected train/val/test/test_cropped_ood.")
         if aug_mode not in ("none", "so3_train", "so3_fixed"):
@@ -205,9 +205,9 @@ class MMLDDataset(Dataset):
         lbl_path = self.dataset_root / rec["label_relpath"]
         sp_path = self.dataset_root / rec["spacing_relpath"]
 
-        volume, _ = nrrd.read(str(vol_path))  # uint8, shape (Sx, Sy, Sz)
-        labels_vox = np.load(lbl_path).astype(np.float64)     # (14, 3)
-        spacing_mm = np.load(sp_path).astype(np.float64)      # (3,)
+        volume, _ = nrrd.read(str(vol_path))               # (Sx, Sy, Sz), dtype: uint8
+        labels_vox = np.load(lbl_path).astype(np.float64)  # (14, 3)
+        spacing_mm = np.load(sp_path).astype(np.float64)   # (3,)
         valid_mask = np.asarray(rec["valid_mask"], dtype=bool)
 
         src_shape = np.asarray(volume.shape, dtype=np.float64)
