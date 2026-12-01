@@ -208,3 +208,54 @@ def apply_rigid_and_resample_volume(
         align_corners=True,
     )
     return sampled.squeeze(0), target_spacing_mm
+
+
+@torch.no_grad()
+def resample_batch_on_gpu(
+    batch: dict[str, torch.Tensor],
+    device: torch.device,
+    target_shape: tuple[int, int, int] = (128, 128, 128),
+) -> torch.Tensor:
+    """
+    Runs fused SE(3) rigid warping + 128^3 trilinear resampling on CUDA
+    for a collated batch of raw uint8 volumes.
+    """
+    raw_vols = batch["raw_volume"].to(device, non_blocking=True)  # (B, Sx, Sy, Sz) uint8
+    B, Sx, Sy, Sz = raw_vols.shape
+    Tx, Ty, Tz = target_shape
+
+    vols_f32 = raw_vols.to(dtype=torch.float32).unsqueeze(1) / 255.0  # (B, 1, Sx, Sy, Sz)
+
+    # Fast path when entire batch is upright (angle_deg == 0 and zero translation)
+    if torch.all(batch["angle_deg"] == 0) and torch.all(batch["t_forward_gt_mm"] == 0):
+        return F.interpolate(
+            vols_f32, size=target_shape, mode="trilinear", align_corners=True
+        )
+
+    sp = batch["native_spacing_mm"].to(device, dtype=torch.float32)  # (B, 3)
+    R = batch["R_forward_gt"].to(device, dtype=torch.float32)        # (B, 3, 3)
+    t = batch["t_forward_gt_mm"].to(device, dtype=torch.float32)     # (B, 3)
+    c = batch["center_mm"].to(device, dtype=torch.float32)           # (B, 3)
+
+    ax_x = torch.linspace(0.0, float(Sx - 1), Tx, device=device, dtype=torch.float32)
+    ax_y = torch.linspace(0.0, float(Sy - 1), Ty, device=device, dtype=torch.float32)
+    ax_z = torch.linspace(0.0, float(Sz - 1), Tz, device=device, dtype=torch.float32)
+    gx, gy, gz = torch.meshgrid(ax_x, ax_y, ax_z, indexing="ij")
+    base_vox = torch.stack([gx, gy, gz], dim=-1).reshape(1, -1, 3)   # (1, N, 3)
+
+    pts_rot_mm = base_vox * sp.unsqueeze(1)                          # (B, N, 3)
+    shifted = pts_rot_mm - c.unsqueeze(1) - t.unsqueeze(1)           # (B, N, 3)
+    pts_src_mm = torch.bmm(shifted, R) + c.unsqueeze(1)              # (B, N, 3)
+    u_src = pts_src_mm / sp.unsqueeze(1)
+
+    denom = torch.tensor([Sx - 1.0, Sy - 1.0, Sz - 1.0], device=device, dtype=torch.float32)
+    norm_xyz = 2.0 * (u_src / denom.view(1, 1, 3)) - 1.0
+    grid_zyx = norm_xyz[..., [2, 1, 0]].reshape(B, Tx, Ty, Tz, 3)
+
+    return F.grid_sample(
+        vols_f32,
+        grid_zyx,
+        mode="bilinear",
+        padding_mode="zeros",
+        align_corners=True,
+    )

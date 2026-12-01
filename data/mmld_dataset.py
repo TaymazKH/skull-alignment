@@ -160,6 +160,8 @@ class MMLDDataset(Dataset):
             max_angle_deg: float = 180.0,
             max_translate_mm: float = 15.0,
             seed: int = 42,
+            cache_dir: Path | str | None = Path("/dev/shm/mmld_cache"),
+            defer_resampling: bool = False
     ):
         if split not in ("train", "val", "test", "test_cropped_ood"):
             raise ValueError(f"Invalid split '{split}'. Expected train/val/test/test_cropped_ood.")
@@ -178,6 +180,8 @@ class MMLDDataset(Dataset):
         self.max_angle_deg = float(max_angle_deg)
         self.max_translate_mm = float(max_translate_mm)
         self.seed = int(seed)
+        self.cache_dir = Path(cache_dir) if cache_dir is not None else None
+        self.defer_resampling = bool(defer_resampling)
 
     def __len__(self) -> int:
         return len(self.samples)
@@ -199,7 +203,16 @@ class MMLDDataset(Dataset):
         lbl_path = self.dataset_root / rec["label_relpath"]
         sp_path = self.dataset_root / rec["spacing_relpath"]
 
-        volume, _ = nrrd.read(str(vol_path))               # (Sx, Sy, Sz), dtype: uint8
+        cached_npy = (
+            self.cache_dir / f"{self.split}_{rec['sample_id']}.npy"
+            if self.cache_dir is not None
+            else None
+        )
+        if cached_npy is not None and cached_npy.is_file():
+            volume = np.load(cached_npy, mmap_mode="r")    # (Sx, Sy, Sz), dtype: uint8
+        else:
+            volume, _ = nrrd.read(str(vol_path))
+
         labels_vox = np.load(lbl_path).astype(np.float64)  # (14, 3)
         spacing_mm = np.load(sp_path).astype(np.float64)   # (3,)
         valid_mask = np.asarray(rec["valid_mask"], dtype=bool)
@@ -237,15 +250,6 @@ class MMLDDataset(Dataset):
             center_mm = transform.center_mm
             angle_deg = transform.angle_deg
 
-        # Fused rigid resampling + 128^3 resizing
-        vol_128, spacing_128_mm = apply_rigid_and_resample_volume(
-            volume=volume,
-            spacing_mm=spacing_mm,
-            transform=transform,
-            target_shape=self.target_shape,
-            device="cpu",
-        )
-
         # Map rotated mm coordinates into 128^3 voxel index space [0, 127]
         # Note: align_corners=True maps u_src in [0, S-1] to u_128 = u_src * (T-1)/(S-1)
         scale_vox = (tgt_shape - 1.0) / np.maximum(src_shape - 1.0, 1.0)
@@ -253,9 +257,10 @@ class MMLDDataset(Dataset):
         landmarks_128_vox = u_rot_src * scale_vox[None, :]
         landmarks_128_vox[~valid_mask] = -1.0
 
-        return {
+        spacing_128_mm = spacing_mm * (src_shape / tgt_shape)
+
+        out: dict[str, Any] = {
             "sample_id": rec["sample_id"],
-            "volume": vol_128,                                                 # (1, 128, 128, 128) float32 in [0, 1]
             "landmarks_128_vox": torch.from_numpy(landmarks_128_vox).float(),  # (14, 3)
             "landmarks_rot_mm": torch.from_numpy(pts_rot_mm).float(),          # (14, 3)
             "landmarks_can_mm": torch.from_numpy(pts_can_mm).float(),          # (14, 3)
@@ -270,6 +275,21 @@ class MMLDDataset(Dataset):
             "t_inv_gt_mm": torch.from_numpy(t_inv_gt_mm).float(),              # (3,)
             "angle_deg": torch.tensor(angle_deg, dtype=torch.float32),
         }
+
+        if self.defer_resampling:
+            # Hand raw uint8 array to main process for fast batched GPU grid_sample
+            out["raw_volume"] = torch.from_numpy(np.array(volume, copy=True))
+        else:
+            vol_128, _ = apply_rigid_and_resample_volume(
+                volume=volume,
+                spacing_mm=spacing_mm,
+                transform=transform,
+                target_shape=self.target_shape,
+                device="cpu",
+            )
+            out["volume"] = vol_128                                            # (1, 128, 128, 128) float32 in [0, 1]
+
+        return out
 
 
 if __name__ == "__main__":

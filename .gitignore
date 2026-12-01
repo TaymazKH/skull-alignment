@@ -11,7 +11,7 @@
 
 # runtime
 __pycache__/
-checkpoints/
+*.pt
 *.log
 
 # work environment

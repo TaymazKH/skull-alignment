@@ -23,8 +23,9 @@ import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
 
-from models.abrm import ABRMDetector, ABRMTargetAndLoss, decode_abrm_predictions
 from data.mmld_dataset import MMLDDataset
+from data.transforms_3d import resample_batch_on_gpu
+from models.abrm import ABRMDetector, ABRMTargetAndLoss, decode_abrm_predictions
 from models.presidualunet3d import PResidualUNet3D
 
 
@@ -65,7 +66,7 @@ def evaluate_loader(
     fn = 0
 
     for batch in loader:
-        vols = batch["volume"].to(device, non_blocking=True)
+        vols = resample_batch_on_gpu(batch, device=device)
         lms_128 = batch["landmarks_128_vox"].to(device, non_blocking=True)
         lms_rot_mm = batch["landmarks_rot_mm"].to(device, non_blocking=True)
         valid_mask = batch["valid_mask"].to(device, non_blocking=True)
@@ -151,6 +152,7 @@ def train(args: argparse.Namespace):
         max_angle_deg=args.max_angle_deg,
         max_translate_mm=args.max_translate_mm,
         seed=args.seed,
+        defer_resampling=True
     )
     # Validation split matches training pose regime (upright for Run A, SO(3) for Run B)
     val_aug_mode = "none" if args.aug_mode == "none" else "so3_fixed"
@@ -161,6 +163,7 @@ def train(args: argparse.Namespace):
         max_angle_deg=args.max_angle_deg,
         max_translate_mm=args.max_translate_mm,
         seed=args.seed,
+        defer_resampling=True
     )
 
     train_loader = DataLoader(
@@ -257,7 +260,7 @@ def train(args: argparse.Namespace):
         steps = 0
 
         for batch in train_loader:
-            vols = batch["volume"].to(device, non_blocking=True)
+            vols = resample_batch_on_gpu(batch, device=device)
             lms_128 = batch["landmarks_128_vox"].to(device, non_blocking=True)
             valid_mask = batch["valid_mask"].to(device, non_blocking=True)
 
@@ -356,9 +359,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--max-angle-deg", type=float, default=90.0)
     p.add_argument("--max-translate-mm", type=float, default=15.0)
     p.add_argument("--anchor-radii", type=float, nargs="+", default=[0.75, 1.0, 1.25, 1.5])
-    p.add_argument("--epochs", type=int, default=80)
+    p.add_argument("--epochs", type=int, default=100)
     p.add_argument("--warmup-epochs", type=int, default=5)
-    p.add_argument("--batch-size", type=int, default=4)
+    p.add_argument("--batch-size", type=int, default=8)
     p.add_argument("--lr", type=float, default=3e-4)
     p.add_argument("--weight-decay", type=float, default=1e-4)
     p.add_argument("--hard-neg-k", type=int, default=256)
