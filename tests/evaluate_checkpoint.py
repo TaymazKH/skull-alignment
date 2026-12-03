@@ -1,5 +1,5 @@
 """
-Side-by-Side Validation Evaluator for WP2 Checkpoints.
+Side-by-Side Validation Evaluator for Checkpoints.
 
 Evaluates a saved checkpoint on:
   1. Upright validation scans (aug_mode="none")
@@ -157,7 +157,7 @@ def main():
     )
 
     print("=" * 84)
-    print(f"WP2 EVALUATION: {args.ckpt} (Epoch {res_upright['epoch']})")
+    print(f"CHECKPOINT EVALUATION: {args.ckpt} (Epoch {res_upright['epoch']})")
     print("=" * 84)
     for label, r in [("UPRIGHT (0 deg)", res_upright), (f"TILTED (0-{args.max_angle_deg:.0f} deg)", res_tilted)]:
         print(f"\n[{label}]")

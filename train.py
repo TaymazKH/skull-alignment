@@ -13,6 +13,7 @@ import argparse
 import csv
 import json
 import math
+import pathlib
 import random
 import time
 from pathlib import Path
@@ -154,7 +155,7 @@ def train(args: argparse.Namespace):
         seed=args.seed,
         defer_resampling=True
     )
-    # Validation split matches training pose regime (upright for Run A, SO(3) for Run B)
+    # Validation split matches training pose regime (upright for baseline model, SO(3) for tilted model)
     val_aug_mode = "none" if args.aug_mode == "none" else "so3_fixed"
     val_ds = MMLDDataset(
         manifest_path=args.manifest,
@@ -172,7 +173,7 @@ def train(args: argparse.Namespace):
         shuffle=True,
         num_workers=args.num_workers,
         pin_memory=(device.type == "cuda"),
-        persistent_workers=(args.num_workers > 0),
+        persistent_workers=(args.num_workers > 0) and (not args.curriculum),
     )
     val_loader = DataLoader(
         val_ds,
@@ -180,7 +181,7 @@ def train(args: argparse.Namespace):
         shuffle=False,
         num_workers=args.num_workers,
         pin_memory=(device.type == "cuda"),
-        persistent_workers=(args.num_workers > 0),
+        persistent_workers=(args.num_workers > 0) and (not args.curriculum),
     )
 
     backbone = build_backbone(args.backbone, base_channels=args.base_channels)
@@ -189,6 +190,12 @@ def train(args: argparse.Namespace):
         num_landmarks=14,
         anchor_radii=anchor_radii,
     ).to(device)
+
+    if args.init_ckpt is not None:
+        with torch.serialization.safe_globals([pathlib.PosixPath]):
+            ckpt = torch.load(args.init_ckpt, map_location=device, weights_only=True)
+        model.load_state_dict(ckpt["model_state_dict"])
+        print(f"Warm-started model weights from {args.init_ckpt}")
 
     criterion = ABRMTargetAndLoss(
         anchor_radii=anchor_radii,
@@ -218,6 +225,7 @@ def train(args: argparse.Namespace):
     csv_fields = [
         "epoch",
         "lr",
+        "max_angle_deg",
         "train_loss",
         "train_j_reg",
         "train_j_cl1",
@@ -259,6 +267,21 @@ def train(args: argparse.Namespace):
         cl3_sum = 0.0
         steps = 0
 
+        if args.curriculum and args.aug_mode == "so3_train":
+            start_angle = max(args.max_angle_deg / 6.0, 0.0)
+            end_angle = max(args.max_angle_deg, 0.0)
+            ramp_frac = min(epoch / max(1, int(0.6 * args.epochs)), 1.0)
+            train_ds.max_angle_deg = start_angle + (end_angle - start_angle) * ramp_frac
+
+        # if args.curriculum and args.aug_mode == "so3_train":
+        #     frac = epoch / max(1, args.epochs)
+        #     if frac <= 0.25:
+        #         train_ds.max_angle_deg = max(args.max_angle_deg / 6.0, 0.0)
+        #     elif frac <= 0.55:
+        #         train_ds.max_angle_deg = max(args.max_angle_deg / 2.0, 0.0)
+        #     else:
+        #         train_ds.max_angle_deg = max(args.max_angle_deg, 0.0)
+
         for batch in train_loader:
             vols = resample_batch_on_gpu(batch, device=device)
             lms_128 = batch["landmarks_128_vox"].to(device, non_blocking=True)
@@ -299,6 +322,7 @@ def train(args: argparse.Namespace):
         row: dict[str, Any] = {
             "epoch": epoch,
             "lr": round(current_lr, 7),
+            "max_angle_deg": round(train_ds.max_angle_deg, 3),
             "train_loss": round(loss_sum / steps, 5),
             "train_j_reg": round(reg_sum / steps, 5),
             "train_j_cl1": round(cl1_sum / steps, 5),
@@ -353,6 +377,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--run-name", type=str, required=True, help="e.g. run01_upright_baseline")
     p.add_argument("--manifest", type=Path, default=Path("./data_manifests/manifest.json"))
     p.add_argument("--output-dir", type=Path, default=Path("./experiments"))
+    p.add_argument("--init-ckpt", type=Path, default=None, help="Warm-start model weights from checkpoint")
+    p.add_argument("--curriculum", action="store_true", help="Ramp max_angle_deg from 33% -> 50% -> 100% over training")
     p.add_argument("--backbone", type=str, default="presidualunet3d")
     p.add_argument("--base-channels", type=int, default=24)
     p.add_argument("--aug-mode", type=str, default="so3_train", choices=["none", "so3_train"])
