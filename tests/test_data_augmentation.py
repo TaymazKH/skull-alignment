@@ -61,7 +61,10 @@ def run_unit_tests(manifest_path: Path):
 
     assert max_ortho_err < 1e-5, f"Orthogonality error too high: {max_ortho_err}"
     assert max_inv_err < 1e-4, f"Inverse recovery error too high: {max_inv_err}"
-    print(f"[PASS] Test 3: SO(3) orthogonality max_err={max_ortho_err:.2e}, inverse recovery max_err={max_inv_err:.2e} mm.")
+    print(
+        f"[PASS] Test 3: SO(3) orthogonality max_err={max_ortho_err:.2e},"
+        f" inverse recovery max_err={max_inv_err:.2e} mm."
+    )
 
     # Test 4: Voxel intensity correspondence after fused rigid + 128^3 resampling
     # Verify that valid landmarks inside FOV land on the exact same bone intensity

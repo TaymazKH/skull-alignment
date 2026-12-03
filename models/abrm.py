@@ -195,7 +195,7 @@ class ABRMTargetAndLoss(nn.Module):
             # Classification positive: every valid landmark within radius r_val
             pos_cls_r = (dist <= r_val).float()  # (B, K, Gx, Gy, Gz)
             # Regression positive: cells within r_val of at least one valid landmark
-            pos_reg_r = min_dist <= r_val         # (B, Gx, Gy, Gz)
+            pos_reg_r = min_dist <= r_val  # (B, Gx, Gy, Gz)
             # Normalized offset target in [-1, 1] scale
             norm_off_r = (nearest_delta / r_val).permute(0, 4, 1, 2, 3)  # (B, 3, Gx, Gy, Gz)
             norm_off_r = norm_off_r * pos_reg_r.unsqueeze(1).float()
@@ -204,8 +204,8 @@ class ABRMTargetAndLoss(nn.Module):
             pos_reg_list.append(pos_reg_r)
             target_off_list.append(norm_off_r)
 
-        pos_cls_target = torch.stack(pos_cls_list, dim=1)   # (B, L, K, Gx, Gy, Gz)
-        pos_reg_mask = torch.stack(pos_reg_list, dim=1)     # (B, L, Gx, Gy, Gz)
+        pos_cls_target = torch.stack(pos_cls_list, dim=1)     # (B, L, K, Gx, Gy, Gz)
+        pos_reg_mask = torch.stack(pos_reg_list, dim=1)       # (B, L, Gx, Gy, Gz)
         target_offsets = torch.stack(target_off_list, dim=1)  # (B, L, 3, Gx, Gy, Gz)
         return pos_cls_target, pos_reg_mask, target_offsets
 
@@ -270,10 +270,10 @@ class ABRMTargetAndLoss(nn.Module):
         j_cl3_bg = torch.stack(j_cl3_list).mean() if j_cl3_list else (pred_logits.sum() * 0.0)
 
         total_loss = (
-            self.lambda_reg * j_reg
-            + j_cl1_pos
-            + self.lambda_hn * j_cl2_ohnm
-            + self.lambda_res * j_cl3_bg
+                self.lambda_reg * j_reg
+                + j_cl1_pos
+                + self.lambda_hn * j_cl2_ohnm
+                + self.lambda_res * j_cl3_bg
         )
 
         return ABRMLossOutput(

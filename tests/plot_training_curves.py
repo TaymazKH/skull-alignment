@@ -31,6 +31,42 @@ def load_history_csv(csv_path: Path) -> dict[str, np.ndarray]:
     }
 
 
+def _annotate_point(
+        ax: plt.Axes,
+        x: float,
+        y: float,
+        text: str,
+        edge_color: tuple,
+        offset: tuple[int, int] = (6, 8),
+):
+    ax.scatter(
+        [x],
+        [y],
+        color=edge_color,
+        s=55,
+        zorder=5,
+        edgecolors="black",
+        linewidths=0.9,
+    )
+    ax.annotate(
+        text,
+        xy=(x, y),
+        xytext=offset,
+        textcoords="offset points",
+        fontsize=8,
+        fontweight="bold",
+        color="#111111",
+        zorder=6,
+        bbox=dict(
+            boxstyle="round,pad=0.25",
+            facecolor="white",
+            edgecolor=edge_color,
+            alpha=0.88,
+            linewidth=1.1,
+        ),
+    )
+
+
 def plot_runs(run_dirs: list[Path], out_path: Path):
     fig, axes = plt.subplots(2, 2, figsize=(15, 10), dpi=170)
     ax_loss, ax_mre, ax_sdr, ax_comp = axes.flat
@@ -47,35 +83,43 @@ def plot_runs(run_dirs: list[Path], out_path: Path):
         c = colors(idx % 10)
         label = rdir.name
 
-        # 1. Total Train Loss (solid) vs. Val Loss (dashed)
+        # 1. Total Train Loss (solid) vs. Val Loss (dashed) + Lowest Val Loss Marker
         ax_loss.plot(ep, data["train_loss"], color=c, lw=1.8, label=f"{label} (train)")
         ax_loss.plot(ep, data["val_loss"], color=c, lw=1.8, ls="--", label=f"{label} (val)")
+        best_vloss_i = int(np.argmin(data["val_loss"]))
+        _annotate_point(
+            ax_loss,
+            x=ep[best_vloss_i],
+            y=data["val_loss"][best_vloss_i],
+            text=f"Min Val: {data['val_loss'][best_vloss_i]:.3f} (Ep {int(ep[best_vloss_i])})",
+            edge_color=c,
+            offset=(6, 8 + idx * 14),
+        )
 
         # 2. Validation MRE (mm) + Best Epoch Marker
         ax_mre.plot(ep, data["mre_mm"], color=c, lw=2.0, label=f"{label} MRE")
-        best_i = int(np.argmin(data["mre_mm"]))
-        ax_mre.scatter(
-            [ep[best_i]],
-            [data["mre_mm"][best_i]],
-            color=c,
-            s=55,
-            zorder=5,
-            edgecolors="black",
-            linewidths=0.8,
-        )
-        ax_mre.annotate(
-            f"Best: {data['mre_mm'][best_i]:.2f} mm (Ep {int(ep[best_i])})",
-            xy=(ep[best_i], data["mre_mm"][best_i]),
-            xytext=(6, 8),
-            textcoords="offset points",
-            fontsize=8,
-            fontweight="bold",
-            color=c,
+        best_mre_i = int(np.argmin(data["mre_mm"]))
+        _annotate_point(
+            ax_mre,
+            x=ep[best_mre_i],
+            y=data["mre_mm"][best_mre_i],
+            text=f"Best: {data['mre_mm'][best_mre_i]:.2f} mm (Ep {int(ep[best_mre_i])})",
+            edge_color=c,
+            offset=(6, 8 + idx * 14),
         )
 
-        # 3. SDR @ 2.0 mm (solid) and SDR @ 4.0 mm (dotted)
+        # 3. SDR @ 2.0 mm (solid) and SDR @ 4.0 mm (dotted) + Highest SDR@2mm Marker
         ax_sdr.plot(ep, data["sdr_2.0mm"], color=c, lw=1.8, label=f"{label} SDR@2mm")
         ax_sdr.plot(ep, data["sdr_4.0mm"], color=c, lw=1.6, ls=":", label=f"{label} SDR@4mm")
+        best_sdr2_i = int(np.argmax(data["sdr_2.0mm"]))
+        _annotate_point(
+            ax_sdr,
+            x=ep[best_sdr2_i],
+            y=data["sdr_2.0mm"][best_sdr2_i],
+            text=f"Max @2mm: {data['sdr_2.0mm'][best_sdr2_i]:.1f}% (Ep {int(ep[best_sdr2_i])})",
+            edge_color=c,
+            offset=(6, 8 + idx * 14),
+        )
 
         # 4. Component Training Losses (J_reg & J_cl1)
         ax_comp.plot(ep, data["train_j_reg"], color=c, lw=1.6, label=f"{label} J_reg")

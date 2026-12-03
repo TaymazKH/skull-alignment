@@ -212,9 +212,9 @@ def apply_rigid_and_resample_volume(
 
 @torch.no_grad()
 def resample_batch_on_gpu(
-    batch: dict[str, torch.Tensor],
-    device: torch.device,
-    target_shape: tuple[int, int, int] = (128, 128, 128),
+        batch: dict[str, torch.Tensor],
+        device: torch.device,
+        target_shape: tuple[int, int, int] = (128, 128, 128),
 ) -> torch.Tensor:
     """
     Runs fused SE(3) rigid warping + 128^3 trilinear resampling on CUDA

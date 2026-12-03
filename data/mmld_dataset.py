@@ -211,7 +211,7 @@ class MMLDDataset(Dataset):
         if cached_npy is not None and cached_npy.is_file():
             volume = np.load(cached_npy, mmap_mode="r")    # (Sx, Sy, Sz), dtype: uint8
         else:
-            volume, _ = nrrd.read(str(vol_path))
+            volume, _ = nrrd.read(str(vol_path))           # (Sx, Sy, Sz), dtype: uint8
 
         labels_vox = np.load(lbl_path).astype(np.float64)  # (14, 3)
         spacing_mm = np.load(sp_path).astype(np.float64)   # (3,)
@@ -287,7 +287,7 @@ class MMLDDataset(Dataset):
                 target_shape=self.target_shape,
                 device="cpu",
             )
-            out["volume"] = vol_128                                            # (1, 128, 128, 128) float32 in [0, 1]
+            out["volume"] = vol_128  # (1, 128, 128, 128) float32 in [0, 1]
 
         return out
 

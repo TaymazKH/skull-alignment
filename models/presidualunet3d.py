@@ -47,29 +47,29 @@ class PResidualUNet3D(nn.Module):
 
     def __init__(self, in_channels: int = 1, base_channels: int = 24):
         super().__init__()
-        c1 = base_channels        # 24
-        c2 = base_channels * 2    # 48
-        c3 = base_channels * 4    # 96
-        c4 = base_channels * 8    # 192
-        c5 = base_channels * 12   # 288
+        c1 = base_channels       # 24
+        c2 = base_channels * 2   # 48
+        c3 = base_channels * 4   # 96
+        c4 = base_channels * 8   # 192
+        c5 = base_channels * 12  # 288
         self.out_channels = c3
 
         # Encoder
-        self.stem = ResidualBlock3D(in_channels, c1, stride=1)     # 128^3
-        self.enc1 = ResidualBlock3D(c1, c2, stride=2)              # 64^3
-        self.enc2 = ResidualBlock3D(c2, c3, stride=2)              # 32^3
-        self.enc3 = ResidualBlock3D(c3, c4, stride=2)              # 16^3
+        self.stem = ResidualBlock3D(in_channels, c1, stride=1)  # 128^3
+        self.enc1 = ResidualBlock3D(c1, c2, stride=2)           # 64^3
+        self.enc2 = ResidualBlock3D(c2, c3, stride=2)           # 32^3
+        self.enc3 = ResidualBlock3D(c3, c4, stride=2)           # 16^3
         self.bottleneck = nn.Sequential(
-            ResidualBlock3D(c4, c5, stride=2),                     # 8^3
+            ResidualBlock3D(c4, c5, stride=2),                  # 8^3
             ResidualBlock3D(c5, c5, stride=1),
         )
 
         # Pruned Decoder (stops at 32^3)
         self.up3 = nn.ConvTranspose3d(c5, c4, kernel_size=2, stride=2)
-        self.dec3 = ResidualBlock3D(c4 + c4, c4, stride=1)         # 16^3
+        self.dec3 = ResidualBlock3D(c4 + c4, c4, stride=1)  # 16^3
 
         self.up2 = nn.ConvTranspose3d(c4, c3, kernel_size=2, stride=2)
-        self.dec2 = ResidualBlock3D(c3 + c3, c3, stride=1)         # 32^3
+        self.dec2 = ResidualBlock3D(c3 + c3, c3, stride=1)  # 32^3
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """
@@ -78,11 +78,11 @@ class PResidualUNet3D(nn.Module):
         Returns:
             d2: (B, out_channels, 32, 32, 32) stride-4 feature map
         """
-        e0 = self.stem(x)          # 128^3
-        e1 = self.enc1(e0)         # 64^3
-        e2 = self.enc2(e1)         # 32^3
-        e3 = self.enc3(e2)         # 16^3
-        b = self.bottleneck(e3)    # 8^3
+        e0 = self.stem(x)        # 128^3
+        e1 = self.enc1(e0)       # 64^3
+        e2 = self.enc2(e1)       # 32^3
+        e3 = self.enc3(e2)       # 16^3
+        b = self.bottleneck(e3)  # 8^3
 
         d3 = self.dec3(torch.cat([self.up3(b), e3], dim=1))
         d2 = self.dec2(torch.cat([self.up2(d3), e2], dim=1))

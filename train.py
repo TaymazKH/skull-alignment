@@ -86,8 +86,8 @@ def evaluate_loader(
             top_m=top_m,
             spacing_128_mm=sp_128,
         )
-        pred_mm = decoded["pred_mm"]          # (B, 14, 3)
-        conf = decoded["confidence"]          # (B, 14)
+        pred_mm = decoded["pred_mm"]  # (B, 14, 3)
+        conf = decoded["confidence"]  # (B, 14)
 
         # Radial error in physical mm for valid landmarks
         radial_err = torch.linalg.norm(pred_mm - lms_rot_mm, dim=-1)  # (B, 14)
