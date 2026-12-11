@@ -92,8 +92,14 @@ def evaluate_alignment_regime(
 
             P_gt_mm = batch["landmarks_rot_mm"][b].cpu().numpy().astype(np.float64)
             Q_canon_mm = batch["landmarks_can_mm"][b].cpu().numpy().astype(np.float64)
+            c_mm = batch["center_mm"][b].cpu().numpy().astype(np.float64)
             R_gt_inv = batch["R_inv_gt"][b].cpu().numpy().astype(np.float64)
-            t_gt_inv = batch["t_inv_gt_mm"][b].cpu().numpy().astype(np.float64)
+            t_gt_inv_centered = batch["t_inv_gt_mm"][b].cpu().numpy().astype(np.float64)
+
+            # Convert center-pivoted t_inv_gt_mm to (0,0,0)-origin translation matching kabsch_svd:
+            # p_can = R_inv @ (p_rot - c) + c + t_inv_centered
+            #       = R_inv @ p_rot + [(I - R_inv) @ c + t_inv_centered]
+            t_gt_origin = (np.eye(3) - R_gt_inv) @ c_mm + t_gt_inv_centered
 
             P_pred_mm = _voxel128_to_physical_mm(pred_vox_batch[b], native_shape, native_sp)
 
@@ -107,7 +113,7 @@ def evaluate_alignment_regime(
             # A. Raw Kabsch (all valid landmarks)
             R_raw, t_raw = kabsch_svd(P_pred_mm[valid], Q_canon_mm[valid])
             raw_ang_errs.append(rotation_geodesic_deg(R_raw, R_gt_inv))
-            raw_trans_errs.append(float(np.linalg.norm(t_raw - t_gt_inv)))
+            raw_trans_errs.append(float(np.linalg.norm(t_raw - t_gt_origin)))
             raw_tres.append(compute_tre_mm(R_raw, t_raw, P_gt_mm, Q_canon_mm, valid_mask=valid))
 
             # B. RANSAC-Filtered Kabsch
@@ -121,7 +127,7 @@ def evaluate_alignment_regime(
                 seed=42 + scan_idx,
             )
             ran_ang_errs.append(rotation_geodesic_deg(res.R, R_gt_inv))
-            ran_trans_errs.append(float(np.linalg.norm(res.t - t_gt_inv)))
+            ran_trans_errs.append(float(np.linalg.norm(res.t - t_gt_origin)))
             ran_tres.append(compute_tre_mm(res.R, res.t, P_gt_mm, Q_canon_mm, valid_mask=valid))
             inlier_counts.append(res.num_inliers)
             fallback_flags.append(float(res.used_fallback))
