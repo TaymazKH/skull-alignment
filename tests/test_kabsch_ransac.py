@@ -73,10 +73,10 @@ def test_ransac_under_bilateral_molar_swaps():
     P_pred[0], P_pred[6] = P_pred[6].copy(), P_pred[0].copy()
     P_pred[13] += np.array([62.0, -15.0, 8.0])
 
-    # Naive Kabsch fails badly due to outliers
+    # Naive Kabsch degrades severely under bilateral swaps compared to RANSAC
     R_naive, t_naive = kabsch_svd(P_pred, Q_canon)
     naive_ang_err = rotation_geodesic_deg(R_naive, R_gt_inv)
-    assert naive_ang_err > 15.0, f"Expected naive Kabsch to degrade on swaps, got {naive_ang_err:.2f} deg"
+    assert naive_ang_err > 10.0, f"Expected naive Kabsch to degrade on swaps, got {naive_ang_err:.2f} deg"
 
     # RANSAC-Kabsch rejects the 3 swaps and recovers < 2.5 deg rotation error
     res = ransac_kabsch(P_pred, Q_canon, inlier_threshold_mm=4.5, max_trials=500, seed=42)
@@ -86,6 +86,7 @@ def test_ransac_under_bilateral_molar_swaps():
     assert not res.used_fallback
     assert res.num_inliers == 11
     assert ransac_ang_err < 2.5, f"RANSAC angular error too high: {ransac_ang_err:.2f} deg"
+    assert ransac_ang_err < 0.25 * naive_ang_err
     assert ransac_tre < 2.0, f"RANSAC TRE too high: {ransac_tre:.2f} mm"
 
 

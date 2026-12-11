@@ -26,8 +26,8 @@ from torch.utils.data import DataLoader
 
 from data.mmld_dataset import MMLDDataset
 from data.transforms_3d import resample_batch_on_gpu
+from models import build_backbone
 from models.abrm import ABRMDetector, ABRMTargetAndLoss, decode_abrm_predictions
-from models.presidualunet3d import PResidualUNet3D
 
 
 def seed_everything(seed: int):
@@ -35,13 +35,6 @@ def seed_everything(seed: int):
     np.random.seed(seed)
     torch.manual_seed(seed)
     torch.cuda.manual_seed_all(seed)
-
-
-def build_backbone(name: str, base_channels: int = 24) -> nn.Module:
-    name = name.lower()
-    if name == "presidualunet3d":
-        return PResidualUNet3D(in_channels=1, base_channels=base_channels)
-    raise ValueError(f"Unknown backbone '{name}'. Currently available: presidualunet3d")
 
 
 @torch.no_grad()

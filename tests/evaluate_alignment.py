@@ -30,29 +30,34 @@ from alignment.kabsch_ransac import (
 )
 from data.mmld_dataset import MMLDDataset
 from data.transforms_3d import resample_batch_on_gpu
-from models.presidualunet3d import PResidualUNet3D
+from models import build_backbone
+from models.abrm import ABRMDetector, decode_abrm_predictions
 
 
 def _voxel128_to_physical_mm(
-    coords_128_vox: np.ndarray,
-    spacing_128_mm: np.ndarray,
-    center_mm: np.ndarray,
-    grid_center_vox: float = 63.5,
+        coords_128_vox: np.ndarray,
+        native_shape: np.ndarray,
+        native_spacing_mm: np.ndarray,
+        target_shape: tuple[int, int, int] = (128, 128, 128),
 ) -> np.ndarray:
     """
-    Converts (N, 3) 128^3 grid coordinates to physical mm matching landmarks_rot_mm.
+    Exact inverse of MMLDDataset's align_corners=True 128^3 voxel projection.
     """
-    return center_mm[None, :] + (coords_128_vox - grid_center_vox) * spacing_128_mm[None, :]
+    src_shape = np.asarray(native_shape, dtype=np.float64)
+    tgt_shape = np.asarray(target_shape, dtype=np.float64)
+    inv_scale_vox = np.maximum(src_shape - 1.0, 1.0) / (tgt_shape - 1.0)
+    u_rot_src = coords_128_vox * inv_scale_vox[None, :]
+    return u_rot_src * native_spacing_mm[None, :]
 
 
 @torch.no_grad()
 def evaluate_alignment_regime(
-    model: torch.nn.Module,
-    loader: DataLoader,
-    device: torch.device,
-    top_m: int = 8,
-    ransac_thresh_mm: float = 5.0,
-    ransac_trials: int = 500,
+        model: torch.nn.Module,
+        loader: DataLoader,
+        device: torch.device,
+        top_m: int = 8,
+        ransac_thresh_mm: float = 5.0,
+        ransac_trials: int = 500,
 ) -> dict[str, float]:
     model.eval()
 
@@ -66,34 +71,38 @@ def evaluate_alignment_regime(
         volumes = resample_batch_on_gpu(batch, device=device)
         B = volumes.shape[0]
 
-        # 2. Run batched model inference -> (B, 14, 3) in 128^3 voxel space
-        pred_vox_batch = model.predict(volumes, top_m=top_m).cpu().numpy()
+        # 2. Forward pass -> (pred_offsets, pred_logits)
+        pred_offsets, pred_logits = model(volumes)
 
-        # 3. Unpack exact dataset keys and solve Kabsch / RANSAC per scan
+        # 3. Decode using your existing probability-weighted ABRM decoder
+        decoded = decode_abrm_predictions(
+            pred_offsets=pred_offsets,
+            pred_logits=pred_logits,
+            top_m=top_m,
+            spacing_128_mm=batch["spacing_128_mm"].to(device),
+        )
+        pred_vox_batch = decoded["pred_128_vox"].cpu().numpy()
+
+        # 4. Unpack ground-truth metadata and solve Kabsch / RANSAC per scan
         for b in range(B):
             gt_vox = batch["landmarks_128_vox"][b].cpu().numpy()
             valid = batch["valid_mask"][b].cpu().numpy().astype(bool)
-            sp_128 = batch["spacing_128_mm"][b].cpu().numpy()
-            center_mm = batch["center_mm"][b].cpu().numpy()
+            native_shape = batch["native_shape"][b].cpu().numpy()
+            native_sp = batch["native_spacing_mm"][b].cpu().numpy()
 
-            # Exact ground-truth physical landmarks & inverse transform (tilted -> canonical)
             P_gt_mm = batch["landmarks_rot_mm"][b].cpu().numpy().astype(np.float64)
             Q_canon_mm = batch["landmarks_can_mm"][b].cpu().numpy().astype(np.float64)
             R_gt_inv = batch["R_inv_gt"][b].cpu().numpy().astype(np.float64)
             t_gt_inv = batch["t_inv_gt_mm"][b].cpu().numpy().astype(np.float64)
 
-            # Convert predicted 128^3 voxel coordinates into physical mm
-            P_pred_mm = _voxel128_to_physical_mm(pred_vox_batch[b], sp_128, center_mm)
+            P_pred_mm = _voxel128_to_physical_mm(pred_vox_batch[b], native_shape, native_sp)
 
-            # One-time sanity check on first valid scan: verify voxel->mm matches dataset's landmarks_rot_mm
+            # One-time sanity check on first valid scan (exact to floating-point precision)
             if scan_idx == 0 and np.any(valid):
-                recon_gt_mm = _voxel128_to_physical_mm(gt_vox[valid], sp_128, center_mm)
+                recon_gt_mm = _voxel128_to_physical_mm(gt_vox[valid], native_shape, native_sp)
                 max_diff = float(np.max(np.abs(recon_gt_mm - P_gt_mm[valid])))
-                if max_diff > 1e-2:
-                    raise RuntimeError(
-                        f"Voxel-to-mm convention mismatch (max diff {max_diff:.4f} mm). "
-                        "Check grid_center_vox (63.5 vs 64.0) in MMLDDataset."
-                    )
+                if max_diff > 1e-4:
+                    raise RuntimeError(f"Voxel-to-mm convention mismatch (max diff {max_diff:.6f} mm).")
 
             # A. Raw Kabsch (all valid landmarks)
             R_raw, t_raw = kabsch_svd(P_pred_mm[valid], Q_canon_mm[valid])
@@ -108,7 +117,8 @@ def evaluate_alignment_regime(
                 valid_mask=valid,
                 inlier_threshold_mm=ransac_thresh_mm,
                 max_trials=ransac_trials,
-                min_inliers=4
+                min_inliers=4,
+                seed=42 + scan_idx,
             )
             ran_ang_errs.append(rotation_geodesic_deg(res.R, R_gt_inv))
             ran_trans_errs.append(float(np.linalg.norm(res.t - t_gt_inv)))
@@ -158,6 +168,10 @@ def main():
     p = argparse.ArgumentParser(description="End-to-End 6-DoF Alignment Evaluation")
     p.add_argument("--ckpt", type=Path, required=True, help="Path to trained checkpoint")
     p.add_argument("--manifest", type=Path, default=Path("./data_manifests/manifest.json"))
+    p.add_argument("--backbone", type=str, default="presidualunet3d")
+    p.add_argument("--base-channels", type=int, default=24)
+    p.add_argument("--anchor-radii", type=float, nargs="+", default=[0.75, 1.0, 1.25, 1.5])
+    p.add_argument("--batch-size", type=int, default=8)
     p.add_argument("--top-m", type=int, default=16)
     p.add_argument("--ransac-thresh-mm", type=float, default=5.0)
     p.add_argument("--ransac-trials", type=int, default=500)
@@ -166,10 +180,18 @@ def main():
     args = p.parse_args()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+    anchor_radii = tuple(float(r) for r in args.anchor_radii)
+
+    backbone = build_backbone(args.backbone, base_channels=args.base_channels)
+    model = ABRMDetector(
+        backbone=backbone,
+        num_landmarks=14,
+        anchor_radii=anchor_radii,
+    ).to(device)
+
     with torch.serialization.safe_globals([pathlib.PosixPath]):
         ckpt = torch.load(args.ckpt, map_location=device, weights_only=True)
-
-    model = PResidualUNet3D().to(device)
     model.load_state_dict(ckpt["model_state_dict"])
 
     print("=" * 88)
@@ -185,7 +207,6 @@ def main():
             aug_mode=mode,
             max_angle_deg=90.0,
             max_translate_mm=15.0,
-            cache_dir=args.cache_dir,
             defer_resampling=True,
         )
         loader = DataLoader(
