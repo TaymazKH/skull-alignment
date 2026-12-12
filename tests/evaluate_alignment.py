@@ -61,8 +61,8 @@ def evaluate_alignment_regime(
 ) -> dict[str, float]:
     model.eval()
 
-    raw_ang_errs, raw_trans_errs, raw_tres = [], [], []
-    ran_ang_errs, ran_trans_errs, ran_tres = [], [], []
+    raw_ang_errs, raw_trans_errs, raw_cent_errs, raw_tres = [], [], [], []
+    ran_ang_errs, ran_trans_errs, ran_cent_errs, ran_tres = [], [], [], []
     inlier_counts, fallback_flags = [], []
 
     scan_idx = 0
@@ -110,10 +110,14 @@ def evaluate_alignment_regime(
                 if max_diff > 1e-4:
                     raise RuntimeError(f"Voxel-to-mm convention mismatch (max diff {max_diff:.6f} mm).")
 
+            p_gt_centroid = np.mean(P_gt_mm[valid], axis=0)
+            q_gt_centroid = np.mean(Q_canon_mm[valid], axis=0)
+
             # A. Raw Kabsch (all valid landmarks)
             R_raw, t_raw = kabsch_svd(P_pred_mm[valid], Q_canon_mm[valid])
             raw_ang_errs.append(rotation_geodesic_deg(R_raw, R_gt_inv))
             raw_trans_errs.append(float(np.linalg.norm(t_raw - t_gt_origin)))
+            raw_cent_errs.append(float(np.linalg.norm((R_raw @ p_gt_centroid + t_raw) - q_gt_centroid)))
             raw_tres.append(compute_tre_mm(R_raw, t_raw, P_gt_mm, Q_canon_mm, valid_mask=valid))
 
             # B. RANSAC-Filtered Kabsch
@@ -128,6 +132,7 @@ def evaluate_alignment_regime(
             )
             ran_ang_errs.append(rotation_geodesic_deg(res.R, R_gt_inv))
             ran_trans_errs.append(float(np.linalg.norm(res.t - t_gt_origin)))
+            ran_cent_errs.append(float(np.linalg.norm((res.R @ p_gt_centroid + res.t) - q_gt_centroid)))
             ran_tres.append(compute_tre_mm(res.R, res.t, P_gt_mm, Q_canon_mm, valid_mask=valid))
             inlier_counts.append(res.num_inliers)
             fallback_flags.append(float(res.used_fallback))
@@ -140,10 +145,12 @@ def evaluate_alignment_regime(
 
     raw_ang_m, raw_ang_s, raw_ang_med = _stats(raw_ang_errs)
     raw_tr_m, raw_tr_s, raw_tr_med = _stats(raw_trans_errs)
+    raw_cent_m, raw_cent_s, raw_cent_med = _stats(raw_cent_errs)
     raw_tre_m, raw_tre_s, raw_tre_med = _stats(raw_tres)
 
     ran_ang_m, ran_ang_s, ran_ang_med = _stats(ran_ang_errs)
     ran_tr_m, ran_tr_s, ran_tr_med = _stats(ran_trans_errs)
+    ran_cent_m, ran_cent_s, ran_cent_med = _stats(ran_cent_errs)
     ran_tre_m, ran_tre_s, ran_tre_med = _stats(ran_tres)
 
     return {
@@ -153,6 +160,9 @@ def evaluate_alignment_regime(
         "raw_trans_mm_mean": raw_tr_m,
         "raw_trans_mm_std": raw_tr_s,
         "raw_trans_mm_med": raw_tr_med,
+        "raw_cent_trans_mm_mean": raw_cent_m,
+        "raw_cent_trans_mm_std": raw_cent_s,
+        "raw_cent_trans_mm_med": raw_cent_med,
         "raw_tre_mm_mean": raw_tre_m,
         "raw_tre_mm_std": raw_tre_s,
         "raw_tre_mm_med": raw_tre_med,
@@ -162,6 +172,9 @@ def evaluate_alignment_regime(
         "ransac_trans_mm_mean": ran_tr_m,
         "ransac_trans_mm_std": ran_tr_s,
         "ransac_trans_mm_med": ran_tr_med,
+        "ransac_cent_trans_mm_mean": ran_cent_m,
+        "ransac_cent_trans_mm_std": ran_cent_s,
+        "ransac_cent_trans_mm_med": ran_cent_med,
         "ransac_tre_mm_mean": ran_tre_m,
         "ransac_tre_mm_std": ran_tre_s,
         "ransac_tre_mm_med": ran_tre_med,
@@ -235,13 +248,15 @@ def main():
         print(
             f"  Raw Kabsch    -> Δθ: {metrics['raw_rot_deg_mean']:.2f}±{metrics['raw_rot_deg_std']:.2f}° "
             f"(Med {metrics['raw_rot_deg_med']:.2f}°) | "
-            f"Δt: {metrics['raw_trans_mm_mean']:.2f}±{metrics['raw_trans_mm_std']:.2f} mm | "
+            f"Δt_orig: {metrics['raw_trans_mm_mean']:.2f}±{metrics['raw_trans_mm_std']:.2f} mm | "
+            f"Δt_cent: {metrics['raw_cent_trans_mm_mean']:.2f}±{metrics['raw_cent_trans_mm_std']:.2f} mm | "
             f"TRE: {metrics['raw_tre_mm_mean']:.2f}±{metrics['raw_tre_mm_std']:.2f} mm (Med {metrics['raw_tre_mm_med']:.2f})"
         )
         print(
             f"  RANSAC-Kabsch -> Δθ: {metrics['ransac_rot_deg_mean']:.2f}±{metrics['ransac_rot_deg_std']:.2f}° "
             f"(Med {metrics['ransac_rot_deg_med']:.2f}°) | "
-            f"Δt: {metrics['ransac_trans_mm_mean']:.2f}±{metrics['ransac_trans_mm_std']:.2f} mm | "
+            f"Δt_orig: {metrics['ransac_trans_mm_mean']:.2f}±{metrics['ransac_trans_mm_std']:.2f} mm | "
+            f"Δt_cent: {metrics['ransac_cent_trans_mm_mean']:.2f}±{metrics['ransac_cent_trans_mm_std']:.2f} mm | "
             f"TRE: {metrics['ransac_tre_mm_mean']:.2f}±{metrics['ransac_tre_mm_std']:.2f} mm (Med {metrics['ransac_tre_mm_med']:.2f})"
         )
         print(
