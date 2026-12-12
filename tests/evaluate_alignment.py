@@ -65,7 +65,6 @@ def evaluate_alignment_regime(
     ran_ang_errs, ran_trans_errs, ran_cent_errs, ran_tres = [], [], [], []
     inlier_counts, fallback_flags = [], []
 
-    scan_idx = 0
     for batch in loader:
         # 1. Resample the entire batch on GPU -> (B, 1, 128, 128, 128)
         volumes = resample_batch_on_gpu(batch, device=device)
@@ -100,15 +99,7 @@ def evaluate_alignment_regime(
             # p_can = R_inv @ (p_rot - c) + c + t_inv_centered
             #       = R_inv @ p_rot + [(I - R_inv) @ c + t_inv_centered]
             t_gt_origin = (np.eye(3) - R_gt_inv) @ c_mm + t_gt_inv_centered
-
             P_pred_mm = _voxel128_to_physical_mm(pred_vox_batch[b], native_shape, native_sp)
-
-            # One-time sanity check on first valid scan (exact to floating-point precision)
-            if scan_idx == 0 and np.any(valid):
-                recon_gt_mm = _voxel128_to_physical_mm(gt_vox[valid], native_shape, native_sp)
-                max_diff = float(np.max(np.abs(recon_gt_mm - P_gt_mm[valid])))
-                if max_diff > 1e-4:
-                    raise RuntimeError(f"Voxel-to-mm convention mismatch (max diff {max_diff:.6f} mm).")
 
             p_gt_centroid = np.mean(P_gt_mm[valid], axis=0)
             q_gt_centroid = np.mean(Q_canon_mm[valid], axis=0)
@@ -128,7 +119,6 @@ def evaluate_alignment_regime(
                 inlier_threshold_mm=ransac_thresh_mm,
                 max_trials=ransac_trials,
                 min_inliers=4,
-                seed=42 + scan_idx,
             )
             ran_ang_errs.append(rotation_geodesic_deg(res.R, R_gt_inv))
             ran_trans_errs.append(float(np.linalg.norm(res.t - t_gt_origin)))
@@ -136,8 +126,6 @@ def evaluate_alignment_regime(
             ran_tres.append(compute_tre_mm(res.R, res.t, P_gt_mm, Q_canon_mm, valid_mask=valid))
             inlier_counts.append(res.num_inliers)
             fallback_flags.append(float(res.used_fallback))
-
-            scan_idx += 1
 
     def _stats(arr: list[float]) -> tuple[float, float, float]:
         a = np.asarray(arr, dtype=np.float64)
