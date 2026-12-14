@@ -20,15 +20,15 @@ class PSwinUNETR3D(nn.Module):
     """
 
     def __init__(
-        self,
-        in_channels: int = 1,
-        feature_size: int = 48,
-        depths: tuple[int, int, int, int] = (2, 2, 2, 2),
-        num_heads: tuple[int, int, int, int] = (3, 6, 12, 24),
-        drop_rate: float = 0.0,
-        attn_drop_rate: float = 0.0,
-        dropout_path_rate: float = 0.0,
-        use_checkpoint: bool = False,
+            self,
+            in_channels: int = 1,
+            feature_size: int = 48,
+            depths: tuple[int, int, int, int] = (2, 2, 2, 2),
+            num_heads: tuple[int, int, int, int] = (3, 6, 12, 24),
+            drop_rate: float = 0.0,
+            attn_drop_rate: float = 0.0,
+            dropout_path_rate: float = 0.0,
+            use_checkpoint: bool = False,
     ):
         super().__init__()
         if feature_size % 12 != 0:
