@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import pathlib
 from pathlib import Path
 
 import numpy as np
@@ -20,8 +21,8 @@ from torch.utils.data import DataLoader
 
 from data.mmld_dataset import MMLDDataset
 from data.transforms_3d import resample_batch_on_gpu
+from models import build_backbone
 from models.abrm import ABRMDetector, decode_abrm_predictions
-from train import build_backbone
 
 
 @torch.no_grad()
@@ -37,11 +38,14 @@ def evaluate_checkpoint(
         seed: int = 42,
 ) -> dict[str, object]:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    ckpt = torch.load(ckpt_path, map_location=device, weights_only=False)
-    cfg = ckpt["config"]
-    anchor_radii = tuple(float(r) for r in cfg["anchor_radii"])
+    with torch.serialization.safe_globals([pathlib.PosixPath]):
+        ckpt = torch.load(ckpt_path, map_location=device, weights_only=True)
+    cfg = ckpt.get("config", {})
+    backbone_name = cfg.get("backbone", "presidualunet3d")
+    base_channels = int(cfg.get("base_channels", 24))
+    anchor_radii = tuple(float(r) for r in cfg.get("anchor_radii", (0.75, 1.0, 1.25, 1.5)))
 
-    backbone = build_backbone(cfg["backbone"], base_channels=int(cfg["base_channels"]))
+    backbone = build_backbone(backbone_name, base_channels=base_channels)
     model = ABRMDetector(
         backbone=backbone, num_landmarks=14, anchor_radii=anchor_radii
     ).to(device)
@@ -113,6 +117,7 @@ def evaluate_checkpoint(
     return {
         "checkpoint": str(ckpt_path),
         "epoch": ckpt["epoch"],
+        "backbone": backbone_name,
         "split": split,
         "aug_mode": aug_mode,
         "max_angle_deg": max_angle_deg if aug_mode != "none" else 0.0,
@@ -134,7 +139,7 @@ def main():
     p = argparse.ArgumentParser(description="Evaluate checkpoints on upright & tilted val.")
     p.add_argument("--ckpt", type=Path, required=True, help="Path to checkpoint")
     p.add_argument("--manifest", type=Path, default=Path("./data_manifests/manifest.json"))
-    p.add_argument("--split", type=str, default="val")
+    p.add_argument("--split", type=str, default="val", choices=["train", "val", "test"])
     p.add_argument("--max-angle-deg", type=float, default=90.0)
     p.add_argument("--top-m", type=int, default=16)
     p.add_argument("--save-json", type=Path, default=None)

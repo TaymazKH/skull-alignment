@@ -55,6 +55,7 @@ def evaluate_alignment_regime(
         model: torch.nn.Module,
         loader: DataLoader,
         device: torch.device,
+        anchor_radii: tuple[float, ...] = (0.75, 1.0, 1.25, 1.5),
         top_m: int = 8,
         ransac_thresh_mm: float = 5.0,
         ransac_trials: int = 500,
@@ -77,6 +78,7 @@ def evaluate_alignment_regime(
         decoded = decode_abrm_predictions(
             pred_offsets=pred_offsets,
             pred_logits=pred_logits,
+            anchor_radii=anchor_radii,
             top_m=top_m,
             spacing_128_mm=batch["spacing_128_mm"].to(device),
         )
@@ -175,9 +177,10 @@ def main():
     p = argparse.ArgumentParser(description="End-to-End 6-DoF Alignment Evaluation")
     p.add_argument("--ckpt", type=Path, required=True, help="Path to trained checkpoint")
     p.add_argument("--manifest", type=Path, default=Path("./data_manifests/manifest.json"))
-    p.add_argument("--backbone", type=str, default="presidualunet3d")
-    p.add_argument("--base-channels", type=int, default=24)
-    p.add_argument("--anchor-radii", type=float, nargs="+", default=[0.75, 1.0, 1.25, 1.5])
+    p.add_argument("--split", type=str, default="val", choices=["train", "val", "test"])
+    p.add_argument("--backbone", type=str, default=None, choices=["presidualunet3d", "swinunetr", "unetr"])
+    p.add_argument("--base-channels", type=int, default=None)
+    p.add_argument("--anchor-radii", type=float, nargs="+", default=None)
     p.add_argument("--batch-size", type=int, default=8)
     p.add_argument("--top-m", type=int, default=16)
     p.add_argument("--ransac-thresh-mm", type=float, default=5.0)
@@ -188,17 +191,22 @@ def main():
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    anchor_radii = tuple(float(r) for r in args.anchor_radii)
+    with torch.serialization.safe_globals([pathlib.PosixPath]):
+        ckpt = torch.load(args.ckpt, map_location=device, weights_only=True)
 
-    backbone = build_backbone(args.backbone, base_channels=args.base_channels)
+    ckpt_cfg = ckpt.get("config", {})
+    backbone_name = args.backbone or ckpt_cfg.get("backbone", "presidualunet3d")
+    base_channels = int(args.base_channels if args.base_channels is not None else ckpt_cfg.get("base_channels", 24))
+    raw_radii = args.anchor_radii if args.anchor_radii is not None else ckpt_cfg.get("anchor_radii",
+                                                                                     (0.75, 1.0, 1.25, 1.5))
+    anchor_radii = tuple(float(r) for r in raw_radii)
+
+    backbone = build_backbone(backbone_name, base_channels=base_channels)
     model = ABRMDetector(
         backbone=backbone,
         num_landmarks=14,
         anchor_radii=anchor_radii,
     ).to(device)
-
-    with torch.serialization.safe_globals([pathlib.PosixPath]):
-        ckpt = torch.load(args.ckpt, map_location=device, weights_only=True)
     model.load_state_dict(ckpt["model_state_dict"])
 
     print("=" * 88)
@@ -210,7 +218,7 @@ def main():
     for label, mode in [("UPRIGHT (0 deg)", "none"), ("TILTED (0-90 deg)", "so3_fixed")]:
         ds = MMLDDataset(
             manifest_path=args.manifest,
-            split="val",
+            split=args.split,
             aug_mode=mode,
             max_angle_deg=90.0,
             max_translate_mm=15.0,
@@ -226,6 +234,7 @@ def main():
             model,
             loader,
             device=device,
+            anchor_radii=anchor_radii,
             top_m=args.top_m,
             ransac_thresh_mm=args.ransac_thresh_mm,
             ransac_trials=args.ransac_trials,

@@ -1,10 +1,7 @@
 """
 Controlled Training Script for ABRMDetector.
 
-Supports:
-  - Run A (Unaugmented Baseline):   --aug-mode none
-  - Run B (Pose-Invariant SO(3)):   --aug-mode so3_train --max-angle-deg 90.0
-  - Future backbones via --backbone (presidualunet3d | unetr | swinunetr)
+See :func:`parse_args` for training hyperparameters.
 """
 
 from __future__ import annotations
@@ -275,22 +272,33 @@ def train(args: argparse.Namespace):
         #     else:
         #         train_ds.max_angle_deg = max(args.max_angle_deg, 0.0)
 
-        for batch in train_loader:
+        accum_steps = max(int(args.grad_accum_steps), 1)
+        num_batches = len(train_loader)
+        optimizer.zero_grad(set_to_none=True)
+
+        for step_idx, batch in enumerate(train_loader):
             vols = resample_batch_on_gpu(batch, device=device)
             lms_128 = batch["landmarks_128_vox"].to(device, non_blocking=True)
             valid_mask = batch["valid_mask"].to(device, non_blocking=True)
 
-            optimizer.zero_grad(set_to_none=True)
+            # Scale loss by micro-batch group size so gradients match true batch mean
+            group_start = (step_idx // accum_steps) * accum_steps
+            group_size = min(accum_steps, num_batches - group_start)
 
             with torch.amp.autocast(device_type=device.type, enabled=(device.type == "cuda")):
                 pred_offsets, pred_logits = model(vols)
                 loss_out = criterion(pred_offsets, pred_logits, lms_128, valid_mask)
+                scaled_loss = loss_out.total_loss / float(group_size)
 
-            scaler.scale(loss_out.total_loss).backward()
-            scaler.unscale_(optimizer)
-            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=2.0)
-            scaler.step(optimizer)
-            scaler.update()
+            scaler.scale(scaled_loss).backward()
+
+            is_step_boundary = ((step_idx + 1) % accum_steps == 0) or ((step_idx + 1) == num_batches)
+            if is_step_boundary:
+                scaler.unscale_(optimizer)
+                torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=2.0)
+                scaler.step(optimizer)
+                scaler.update()
+                optimizer.zero_grad(set_to_none=True)
 
             loss_sum += float(loss_out.total_loss.item())
             reg_sum += float(loss_out.j_reg.item())
@@ -372,8 +380,10 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--output-dir", type=Path, default=Path("./experiments"))
     p.add_argument("--init-ckpt", type=Path, default=None, help="Warm-start model weights from checkpoint")
     p.add_argument("--curriculum", action="store_true", help="Ramp max_angle_deg from 33% -> 50% -> 100% over training")
-    p.add_argument("--backbone", type=str, default="presidualunet3d")
+    p.add_argument("--backbone", type=str, default="presidualunet3d", choices=["presidualunet3d", "swinunetr", "unetr"])
     p.add_argument("--base-channels", type=int, default=24)
+    p.add_argument("--grad-accum-steps", type=int, default=1,
+                   help="Accumulate gradients over N micro-batches before optimizer.step() (use 4 with batch_size=2 for SwinUNETR).")
     p.add_argument("--aug-mode", type=str, default="so3_train", choices=["none", "so3_train"])
     p.add_argument("--max-angle-deg", type=float, default=90.0)
     p.add_argument("--max-translate-mm", type=float, default=15.0)
