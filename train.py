@@ -178,6 +178,9 @@ def train(args: argparse.Namespace):
         args.backbone,
         base_channels=args.base_channels,
         use_checkpoint=args.use_checkpoint,
+        drop_rate=args.drop_rate,
+        attn_drop_rate=args.attn_drop_rate,
+        dropout_path_rate=args.dropout_path_rate,
     )
     model = ABRMDetector(
         backbone=backbone,
@@ -390,6 +393,9 @@ def parse_args() -> argparse.Namespace:
                    help="Accumulate gradients over N micro-batches before optimizer.step() (use 4 with batch_size=2 for SwinUNETR).")
     p.add_argument("--use-checkpoint", action="store_true",
                    help="Enable gradient checkpointing in SwinUNETR to cut peak VRAM ~45%%.")
+    p.add_argument("--drop-rate", type=float, default=0.0)
+    p.add_argument("--attn-drop-rate", type=float, default=0.0)
+    p.add_argument("--dropout-path-rate", type=float, default=0.0)
     p.add_argument("--aug-mode", type=str, default="so3_train", choices=["none", "so3_train"])
     p.add_argument("--max-angle-deg", type=float, default=90.0)
     p.add_argument("--max-translate-mm", type=float, default=15.0)
