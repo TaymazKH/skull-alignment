@@ -8,7 +8,7 @@
     ```
     pip install -r requirements.txt
     ```
-   Note that all the code in this project was run on an Nvidia RTX 3090 GPU with CUDA 12.1 and Python 3.10.
+   Note that all the code in this project was run on an Nvidia RTX 3090 GPU with CUDA 12.2 and Python 3.10.12.
 
 3. Download and extract the [MMLD dataset](https://github.com/ithet1007/mmld_code).
 

@@ -21,8 +21,8 @@ from torch.utils.data import DataLoader
 
 from data.mmld_dataset import MMLDDataset
 from data.transforms_3d import resample_batch_on_gpu
-from models import build_backbone
 from models.abrm import ABRMDetector, decode_abrm_predictions
+from models.backbone_factory import build_backbone
 
 
 @torch.no_grad()

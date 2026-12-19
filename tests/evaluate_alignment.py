@@ -1,7 +1,7 @@
 """
 End-to-End 6-DoF Rigid Skull Alignment Evaluation.
 
-Evaluates predicted landmarks from a trained ABRM checkpoint across the 49
+Evaluates predicted landmarks from a trained ABRM checkpoint across the
 validation scans (Upright 0 deg and Tilted 0-90 deg so3_fixed), reporting:
   - Geodesic Rotation Error (Delta-theta, deg)
   - Translation Error (Delta-t, mm)
@@ -30,8 +30,8 @@ from alignment.kabsch_ransac import (
 )
 from data.mmld_dataset import MMLDDataset
 from data.transforms_3d import resample_batch_on_gpu
-from models import build_backbone
 from models.abrm import ABRMDetector, decode_abrm_predictions
+from models.backbone_factory import build_backbone
 
 
 def _voxel128_to_physical_mm(

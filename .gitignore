@@ -2,7 +2,7 @@
 *.nrrd
 *.npy
 
-# data manifests
+# data manifests & experimental results
 *.json
 *.csv
 
