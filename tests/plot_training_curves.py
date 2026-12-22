@@ -151,7 +151,7 @@ def main():
     p.add_argument(
         "--out",
         type=Path,
-        default=Path("./visuals/plots/training_curves.png"),
+        default=Path("./visuals/training_plots/curves.png"),
         help="Output PNG path",
     )
     args = p.parse_args()
