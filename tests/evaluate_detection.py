@@ -142,7 +142,7 @@ def main():
     p.add_argument("--split", type=str, default="val", choices=["train", "val", "test"])
     p.add_argument("--max-angle-deg", type=float, default=90.0)
     p.add_argument("--top-m", type=int, default=16)
-    p.add_argument("--save-json", type=Path, default=None)
+    p.add_argument("--save-json", action="store_true")
     args = p.parse_args()
 
     res_upright = evaluate_checkpoint(
@@ -162,7 +162,7 @@ def main():
     )
 
     print("=" * 84)
-    print(f"CHECKPOINT EVALUATION: {args.ckpt} (Epoch {res_upright['epoch']})")
+    print(f"LANDMARK DETECTION EVALUATION: {args.ckpt} (Epoch {res_upright['epoch']})")
     print("=" * 84)
     for label, r in [("UPRIGHT (0 deg)", res_upright), (f"TILTED (0-{args.max_angle_deg:.0f} deg)", res_tilted)]:
         print(f"\n[{label}]")
@@ -175,8 +175,8 @@ def main():
         print(f"  Per-landmark MRE: {r['per_landmark_mre_mm']}")
 
     if args.save_json:
-        args.save_json.parent.mkdir(parents=True, exist_ok=True)
-        with open(args.save_json, "w", encoding="utf-8") as f:
+        args.ckpt.parent.mkdir(parents=True, exist_ok=True)
+        with open(args.ckpt.parent / f"eval_detect_{args.split}.json", "w", encoding="utf-8") as f:
             json.dump({"upright": res_upright, "tilted": res_tilted}, f, indent=2)
         print(f"\nSaved JSON report -> {args.save_json}")
 

@@ -186,7 +186,7 @@ def main():
     p.add_argument("--ransac-thresh-mm", type=float, default=5.0)
     p.add_argument("--ransac-trials", type=int, default=500)
     p.add_argument("--verify-native-resampling", action="store_true", help="Benchmark 512x512x256 inverse resampling")
-    p.add_argument("--save-json", type=Path, default=None)
+    p.add_argument("--save-json", action="store_true")
     args = p.parse_args()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -274,8 +274,8 @@ def main():
         print(f"  Output shape: {restored.shape} | Dtype: {restored.dtype} | Latency: {dt_ms:.1f} ms")
 
     if args.save_json is not None:
-        args.save_json.parent.mkdir(parents=True, exist_ok=True)
-        with open(args.save_json, "w", encoding="utf-8") as f:
+        args.ckpt.parent.mkdir(parents=True, exist_ok=True)
+        with open(args.ckpt.parent / f"eval_align_{args.split}.json", "w", encoding="utf-8") as f:
             json.dump(results, f, indent=2)
         print(f"\nSaved alignment evaluation -> {args.save_json}")
 

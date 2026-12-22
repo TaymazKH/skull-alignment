@@ -46,11 +46,11 @@
     Use `--aug-mode none` for training a baseline on upright scans. Then, you may use `--init-ckpt <path>` to warm-start the model weights using the ones from the baseline. Don't forget to use `--curriculum`, `--lr <float>`, and `--weight-decay <float>` as well. Checkout `parse_args()` in [train.py](./train.py) for a list of all available arguments and hyperparameters.
 5. Evaluate a checkpoint on landmark detection by running:
     ```
-    python -m tests.evaluate_checkpoint --ckpt <path> --split [train|val|test] --save-json <path>
+    python -m tests.evaluate_detection --ckpt <path> --split [train|val|test] --save-json
     ```
 6. Evaluate a checkpoint on alignment by running:
     ```
-    python -m tests.evaluate_alignment --ckpt <path> --split [train|val|test] --batch-size <int> --save-json <path>
+    python -m tests.evaluate_alignment --ckpt <path> --split [train|val|test] --batch-size <int> --save-json
     ```
    Checkout `main()` in [evaluate_alignment.py](./tests/evaluate_alignment.py) for a complete list of available arguments.
 
