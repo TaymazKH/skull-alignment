@@ -165,14 +165,20 @@ def plot_skull_3d(
     ax.view_init(elev=elev, azim=azim)
 
 
-def make_dental_slab(vol_128: np.ndarray, axis: int, center_idx: float, half_width: int = 12) -> np.ndarray:
+def make_landmark_slab(
+        vol_128: np.ndarray,
+        axis: int,
+        min_idx: float,
+        max_idx: float,
+        pad: int = 6,
+) -> np.ndarray:
     """
-    Computes a contrast-enhanced local slab projection (±half_width voxels)
-    centered on the dental arch centroid so cranial bone doesn't wash out teeth.
+    Computes a contrast-enhanced slab projection spanning [min_idx - pad, max_idx + pad]
+    along `axis` so every landmark (and its immediate surrounding anatomy) is included.
+    Keeps the full 128x128 FOV.
     """
-    c = int(np.clip(round(center_idx), 0, 127))
-    lo = max(0, c - half_width)
-    hi = min(128, c + half_width + 1)
+    lo = max(0, int(np.floor(min_idx)) - pad)
+    hi = min(128, int(np.ceil(max_idx)) + pad + 1)
 
     if axis == 2:
         slab = vol_128[:, :, lo:hi]
@@ -206,7 +212,8 @@ def render_alignment_figure(
         n_inliers: int,
         save_path: Path,
         bone_thresh: float = 0.35,
-        slab_half: int = 12,
+        slab_pad: int = 6,
+        marker_size: float = 24.0,
 ):
     cmap_lm = plt.get_cmap("tab20")
     fig = plt.figure(figsize=(22, 16), dpi=180)
@@ -229,7 +236,7 @@ def render_alignment_figure(
             None,
         ),
         (
-            f"2. TILTED ({angle_deg:.1f}°)\nGT (○) vs Pred (✕) + Error Line",
+            f"2. TILTED ({angle_deg:.1f}°)\nGT (○) vs Pred (✕)",
             tilted_vol,
             tilted_gt_vox,
             tilted_pred_vox,
@@ -244,7 +251,21 @@ def render_alignment_figure(
 
     for row_idx, (row_title, vol, gt_vox, pred_vox) in enumerate(row_specs):
         valid_indices = np.where(valid_mask)[0]
-        centroid = gt_vox[valid_indices].mean(axis=0) if len(valid_indices) > 0 else np.array([64.0, 64.0, 64.0])
+
+        # Span from the furthest landmark coordinates (including predictions when shown)
+        pts_for_bounds = [gt_vox[valid_indices]]
+        if pred_vox is not None:
+            pred_active = [k for k in valid_indices if pred_present[k]]
+            if pred_active:
+                pts_for_bounds.append(pred_vox[pred_active])
+
+        if pts_for_bounds:
+            all_pts = np.concatenate(pts_for_bounds, axis=0)
+            min_coords = all_pts.min(axis=0)
+            max_coords = all_pts.max(axis=0)
+        else:
+            min_coords = np.array([64.0, 64.0, 64.0])
+            max_coords = np.array([64.0, 64.0, 64.0])
 
         # --- Column 1: Surface-Filtered 3D Bone Render ---
         ax3d = fig.add_subplot(3, 4, row_idx * 4 + 1, projection="3d")
@@ -253,23 +274,42 @@ def render_alignment_figure(
         for k in valid_indices:
             color = cmap_lm(k % 20)
             gx, gy, gz = gt_vox[k]
-            ax3d.scatter([gx], [gy], [gz], color=color, marker="o", s=34, edgecolors="black", linewidths=0.5, zorder=10)
+            ax3d.scatter(
+                [gx], [gy], [gz],
+                color=color, marker="o", s=marker_size,
+                edgecolors="black", linewidths=0.4, zorder=10,
+            )
 
             if pred_vox is not None and pred_present[k]:
                 px, py, pz = pred_vox[k]
-                ax3d.scatter([px], [py], [pz], color=color, marker="x", s=46, linewidths=1.4, zorder=11)
-                ax3d.plot([gx, px], [gy, py], [gz, pz], color="red", linewidth=1.1, alpha=0.85, zorder=9)
+                ax3d.scatter(
+                    [px], [py], [pz],
+                    color=color, marker="x", s=marker_size * 1.25,
+                    linewidths=0.95, zorder=11,
+                )
 
         ax3d.set_xlabel("X (L-R)", fontsize=8)
         ax3d.set_ylabel("Y (P-A)", fontsize=8)
         ax3d.set_zlabel("Z (I-S)", fontsize=8)
         ax3d.set_title(row_title, fontsize=10, fontweight="bold")
 
-        # --- Columns 2–4: Dental-Slab Orthogonal Projections ---
+        # --- Columns 2–4: Full-FOV Orthogonal Slab Projections ---
         slab_configs = [
-            (f"Axial Slab (±{slab_half} vox)", make_dental_slab(vol, axis=2, center_idx=centroid[2], half_width=slab_half), (0, 1)),
-            (f"Coronal Slab (±{slab_half} vox)", make_dental_slab(vol, axis=1, center_idx=centroid[1], half_width=slab_half), (0, 2)),
-            (f"Sagittal Slab (±{slab_half} vox)", make_dental_slab(vol, axis=0, center_idx=centroid[0], half_width=slab_half), (1, 2)),
+            (
+                f"Axial Slab (span +{slab_pad} vox)",
+                make_landmark_slab(vol, axis=2, min_idx=min_coords[2], max_idx=max_coords[2], pad=slab_pad),
+                (0, 1),
+            ),
+            (
+                f"Coronal Slab (span +{slab_pad} vox)",
+                make_landmark_slab(vol, axis=1, min_idx=min_coords[1], max_idx=max_coords[1], pad=slab_pad),
+                (0, 2),
+            ),
+            (
+                f"Sagittal Slab (span +{slab_pad} vox)",
+                make_landmark_slab(vol, axis=0, min_idx=min_coords[0], max_idx=max_coords[0], pad=slab_pad),
+                (1, 2),
+            ),
         ]
 
         for col_offset, (title, img_2d, (ax_h, ax_v)) in enumerate(slab_configs):
@@ -280,12 +320,19 @@ def render_alignment_figure(
             for k in valid_indices:
                 color = cmap_lm(k % 20)
                 gh, gv = gt_vox[k, ax_h], gt_vox[k, ax_v]
-                ax.scatter([gh], [gv], color=color, marker="o", s=30, edgecolors="white", linewidths=0.6, zorder=6)
+                ax.scatter(
+                    [gh], [gv],
+                    color=color, marker="o", s=marker_size,
+                    edgecolors="white", linewidths=0.45, zorder=6,
+                )
 
                 if pred_vox is not None and pred_present[k]:
                     ph, pv = pred_vox[k, ax_h], pred_vox[k, ax_v]
-                    ax.scatter([ph], [pv], color="yellow", marker="x", s=40, linewidths=1.3, zorder=7)
-                    ax.plot([gh, ph], [gv, pv], color="#ff3b30", linewidth=1.1, alpha=0.9, zorder=5)
+                    ax.scatter(
+                        [ph], [pv],
+                        color=color, marker="x", s=marker_size * 1.25,
+                        linewidths=0.95, zorder=7,
+                    )
 
             ax.set_xlim(0, 127)
             ax.set_ylim(0, 127)
@@ -319,7 +366,8 @@ def main():
     parser.add_argument("--ransac-thresh-mm", type=float, default=5.0)
     parser.add_argument("--ransac-trials", type=int, default=500)
     parser.add_argument("--bone-thresh", type=float, default=0.35)
-    parser.add_argument("--slab-half", type=int, default=12)
+    parser.add_argument("--marker-size", type=float, default=24.0, help="Size of GT circle and Pred cross markers.")
+    parser.add_argument("--slab-pad", type=int, default=6)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--out-dir", type=Path, default=Path("./visuals/alignment_plots"))
     args = parser.parse_args()
@@ -448,7 +496,8 @@ def main():
                 n_inliers=n_inliers,
                 save_path=save_path,
                 bone_thresh=args.bone_thresh,
-                slab_half=args.slab_half,
+                slab_pad=args.slab_pad,
+                marker_size=args.marker_size,
             )
             print(
                 f"  [Saved] {save_path} | angle={angle_deg:.1f}° | "
