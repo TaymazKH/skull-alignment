@@ -273,11 +273,12 @@ def main():
         print(f"\n[NATIVE 512x512x256 RESAMPLING CHECK]")
         print(f"  Output shape: {restored.shape} | Dtype: {restored.dtype} | Latency: {dt_ms:.1f} ms")
 
-    if args.save_json is not None:
+    if args.save_json:
         args.ckpt.parent.mkdir(parents=True, exist_ok=True)
-        with open(args.ckpt.parent / f"eval_align_{args.split}.json", "w", encoding="utf-8") as f:
+        report_path = args.ckpt.parent / f"eval_align_{args.split}.json"
+        with open(report_path, "w", encoding="utf-8") as f:
             json.dump(results, f, indent=2)
-        print(f"\nSaved alignment evaluation -> {args.save_json}")
+        print(f"\nSaved alignment evaluation -> {report_path}")
 
 
 if __name__ == "__main__":

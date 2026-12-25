@@ -382,34 +382,46 @@ def train(args: argparse.Namespace):
 
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Train ABRMDetector on MMLD whole-skull dataset.")
+
+    # general
     p.add_argument("--run-name", type=str, required=True, help="e.g. run01_upright_baseline")
     p.add_argument("--manifest", type=Path, default=Path("./data_manifests/manifest.json"))
     p.add_argument("--output-dir", type=Path, default=Path("./experiments"))
     p.add_argument("--init-ckpt", type=Path, default=None, help="Warm-start model weights from checkpoint")
-    p.add_argument("--curriculum", action="store_true", help="Ramp max_angle_deg from 33% -> 50% -> 100% over training")
+
+    # backbone-related
     p.add_argument("--backbone", type=str, default="presidualunet3d", choices=["presidualunet3d", "swinunetr", "unetr"])
     p.add_argument("--base-channels", type=int, default=24)
     p.add_argument("--grad-accum-steps", type=int, default=1,
-                   help="Accumulate gradients over N micro-batches before optimizer.step() (use 4 with batch_size=2 for SwinUNETR).")
+                   help="Accumulate gradients over N micro-batches before optimizer.step() to be used with low batch size in SwinUNETR")
     p.add_argument("--use-checkpoint", action="store_true",
-                   help="Enable gradient checkpointing in SwinUNETR to cut peak VRAM ~45%%.")
+                   help="Enable gradient checkpointing in SwinUNETR to cut peak VRAM ~45%%")
     p.add_argument("--drop-rate", type=float, default=0.0)
     p.add_argument("--attn-drop-rate", type=float, default=0.0)
     p.add_argument("--dropout-path-rate", type=float, default=0.0)
+
+    # data augmentation
     p.add_argument("--aug-mode", type=str, default="so3_train", choices=["none", "so3_train"])
     p.add_argument("--max-angle-deg", type=float, default=90.0)
     p.add_argument("--max-translate-mm", type=float, default=15.0)
-    p.add_argument("--anchor-radii", type=float, nargs="+", default=[0.75, 1.0, 1.25, 1.5])
+
+    # training strategies
+    p.add_argument("--curriculum", action="store_true", help="Ramp max_angle_deg from 16% -> 100% over training")
     p.add_argument("--epochs", type=int, default=100)
     p.add_argument("--warmup-epochs", type=int, default=5)
     p.add_argument("--batch-size", type=int, default=8)
     p.add_argument("--lr", type=float, default=3e-4)
     p.add_argument("--weight-decay", type=float, default=1e-4)
+
+    # ABRM head
+    p.add_argument("--anchor-radii", type=float, nargs="+", default=[0.75, 1.0, 1.25, 1.5])
     p.add_argument("--hard-neg-k", type=int, default=256)
     p.add_argument("--lambda-reg", type=float, default=1.0)
     p.add_argument("--lambda-hn", type=float, default=0.2)
     p.add_argument("--lambda-res", type=float, default=0.001)
     p.add_argument("--top-m", type=int, default=16)
+
+    # misc
     p.add_argument("--num-workers", type=int, default=4)
     p.add_argument("--seed", type=int, default=42)
     return p.parse_args()
